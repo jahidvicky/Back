@@ -2,12 +2,12 @@ const express = require("express");
 const router = express.Router();
 const upload = require("../middleware/multer"); // your multer config
 
-const { authMiddleware } = require("../middleware/auth-middleware");
+const { authMiddleware, requireStaff } = require("../middleware/auth-middleware");
 const { updateCompProfile, getCompanyById, getAllCompany } = require("../controller/company-controller");
 
 
 //get All company
-router.get("/getAllCompany", getAllCompany);
+router.get("/getAllCompany", requireStaff, getAllCompany);
 
 // Get single company
 router.get("/getCompanyById/:id", getCompanyById);

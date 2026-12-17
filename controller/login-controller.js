@@ -52,7 +52,7 @@ const sendResetOTP = async (req, res) => {
     }
 
     // Generate 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = require("crypto").randomInt(100000, 1000000).toString();
 
     //  Save to DB instead of memory
     customer.otpCode = otp;

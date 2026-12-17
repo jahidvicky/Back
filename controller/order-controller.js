@@ -13,6 +13,45 @@ const loomisService = require("../services/loomisService");
 
 
 const stripe = require("../config/stripe");
+const { minimumOrderTotal, PricingError } = require("../utils/orderPricing");
+
+const escapeHtml = (v) =>
+  String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Refund a Stripe payment for an order we refuse to save. Never throws.
+async function refundPayment(paymentIntentId, reason) {
+  try {
+    await stripe.refunds.create({
+      payment_intent: paymentIntentId,
+      metadata: { reason: String(reason).slice(0, 450) },
+    });
+    console.warn(`Refunded ${paymentIntentId}: ${reason}`);
+  } catch (err) {
+    console.error(`REFUND FAILED for ${paymentIntentId} (${reason}):`, err.message);
+  }
+}
+
+function newOrderAdminTemplate(order) {
+  const rows = (order.cartItems || [])
+    .map(
+      (i) =>
+        `<tr><td style="padding:4px 8px">${escapeHtml(i.name)}</td><td style="padding:4px 8px">${escapeHtml(i.quantity)}</td><td style="padding:4px 8px">$${Number(i.price || 0).toFixed(2)}</td></tr>`
+    )
+    .join("");
+  const a = order.shippingAddress || {};
+  return `
+    <h2>New order received</h2>
+    <p><b>Order number:</b> ${escapeHtml(order.orderNumber)}<br/>
+       <b>Customer email:</b> ${escapeHtml(order.email)}<br/>
+       <b>Phone:</b> ${escapeHtml(order.phone)}<br/>
+       <b>Amount paid:</b> $${Number(order.total).toFixed(2)} CAD</p>
+    <p><b>Ship to:</b> ${escapeHtml(a.fullName)}, ${escapeHtml(a.address)}, ${escapeHtml(a.city)}, ${escapeHtml(a.province)} ${escapeHtml(a.postalCode)}</p>
+    <table border="1" cellspacing="0" style="border-collapse:collapse">
+      <tr><th style="padding:4px 8px">Item</th><th style="padding:4px 8px">Qty</th><th style="padding:4px 8px">Price</th></tr>
+      ${rows}
+    </table>
+    <p>Open the admin panel to process this order.</p>`;
+}
 
 async function verifyStripePayment(transactionId, expectedAmount) {
   const intent = await stripe.paymentIntents.retrieve(transactionId);
@@ -33,6 +72,9 @@ async function verifyStripePayment(transactionId, expectedAmount) {
 
 
 exports.createOrder = async (req, res) => {
+  // Set once Stripe confirms the payment; cleared once the order is saved.
+  // If anything fails in between, the customer is refunded automatically.
+  let unsavedPaymentId = null;
   try {
     const { email, cartItems, total, paymentMethod, transactionId, } =
       req.body;
@@ -60,23 +102,63 @@ exports.createOrder = async (req, res) => {
       });
     }
 
-    if (paymentMethod === "Stripe") {
-      const stripe = require("../config/stripe");
-      const intent = await stripe.paymentIntents.retrieve(transactionId);
+    // Only card payments through Stripe are accepted, and every one is checked.
+    if (paymentMethod !== "Stripe" || !transactionId) {
+      return res.status(400).json({
+        success: false,
+        message: "A completed card payment is required to place an order.",
+      });
+    }
 
-      if (intent.status !== "succeeded") {
-        return res.status(400).json({
-          success: false,
-          message: "Stripe payment not verified",
-        });
-      }
+    const intent = await stripe.paymentIntents.retrieve(transactionId, {
+      expand: ["latest_charge"],
+    });
+    const alreadyRefunded =
+      intent.latest_charge && typeof intent.latest_charge === "object"
+        ? intent.latest_charge.amount_refunded > 0
+        : false;
+    if (intent.status !== "succeeded" || intent.currency !== "cad" || alreadyRefunded) {
+      return res.status(400).json({
+        success: false,
+        message: "Stripe payment not verified",
+      });
+    }
+    const amountPaid = intent.amount_received / 100;
+    unsavedPaymentId = transactionId;
+
+    // Recalculate what this cart should cost and compare with what was charged.
+    let pricing;
+    try {
+      pricing = await minimumOrderTotal({
+        cartItems,
+        shippingAddress: req.body.shippingAddress,
+        coupon: req.body.coupon,
+      });
+    } catch (err) {
+      if (!(err instanceof PricingError)) throw err;
+      await refundPayment(transactionId, `Order rejected: ${err.message}`);
+      return res.status(400).json({
+        success: false,
+        message: "We could not confirm the prices in your cart, so your payment has been refunded. Please refresh the page and try again.",
+      });
+    }
+
+    if (amountPaid + 0.02 < pricing.minimumTotal) {
+      console.error(
+        `Order amount mismatch for ${transactionId}: paid ${amountPaid}, expected at least ${pricing.minimumTotal}`
+      );
+      await refundPayment(transactionId, "Order rejected: amount paid is lower than the cart total");
+      return res.status(400).json({
+        success: false,
+        message: "The amount paid did not match your cart total, so your payment has been refunded. Please refresh the page and try again.",
+      });
     }
 
     const orderDate = new Date();
     const orderNumber = generateTrackingNumber();
 
     const cartItemsWithDetails = await Promise.all(
-      cartItems.map(async (item) => {
+      cartItems.map(async (item, index) => {
         const product = await productModel.findById(item.id || item.productId);
 
         let updatedPolicy = null;
@@ -87,6 +169,7 @@ exports.createOrder = async (req, res) => {
 
           updatedPolicy = {
             ...item.policy,
+            price: pricing.policyPrices[index], // trusted price from the database
             purchasedAt: orderDate,
             expiryDate,
             status: "Active",
@@ -160,8 +243,9 @@ exports.createOrder = async (req, res) => {
       userId: req.user?.id || req.body.userId,
       cartItems: cartItemsWithDetails,
       orderStatus: "Placed",
+      paymentMethod: "Stripe",
       paymentStatus: "Paid",
-      total: total || 0,
+      total: amountPaid, // what Stripe actually charged
       orderNumber,
       trackingHistory: [
         { status: "Placed", message: "Order placed successfully" },
@@ -177,9 +261,10 @@ exports.createOrder = async (req, res) => {
         });
       } catch (err) {
         console.error("Inventory consume failed:", err.message);
+        await refundPayment(transactionId, "Order rejected: item sold out");
         return res.status(400).json({
           success: false,
-          message: "This item was just sold out. Please refresh and try again.",
+          message: "This item was just sold out, so your payment has been refunded. Please refresh and try again.",
         });
       }
     }
@@ -187,6 +272,7 @@ exports.createOrder = async (req, res) => {
 
     const order = new Order(orderData);
     await order.save();
+    unsavedPaymentId = null;
 
     await InventoryHistory.create({
       action: "order_placed",
@@ -206,6 +292,20 @@ exports.createOrder = async (req, res) => {
       console.error("Email sending failed:", mailErr.message);
     }
 
+    // Tell the store about the new order.
+    if (process.env.ADMIN_EMAIL) {
+      try {
+        await transporter.sendMail({
+          from: `"ATAL OPTICALS" <${process.env.EMAIL_USER}>`,
+          to: process.env.ADMIN_EMAIL,
+          subject: `New order ${order.orderNumber} – $${Number(order.total).toFixed(2)}`,
+          html: newOrderAdminTemplate(order),
+        });
+      } catch (mailErr) {
+        console.error("Admin order email failed:", mailErr.message);
+      }
+    }
+
     res.status(201).json({
       success: true,
       message: "Order placed successfully",
@@ -213,6 +313,13 @@ exports.createOrder = async (req, res) => {
     });
   } catch (error) {
     console.error("Order creation error:", error);
+    if (unsavedPaymentId) {
+      await refundPayment(unsavedPaymentId, `Order could not be saved: ${error.message}`);
+      return res.status(500).json({
+        success: false,
+        message: "We could not save your order, so your payment has been refunded. Please try again or contact us.",
+      });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };

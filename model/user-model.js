@@ -9,6 +9,12 @@ const UserSchema = new mongoose.Schema({
   password: { type: String, required: true }, // will be hashed
   role: { type: String, enum: ["admin", "vendor", "company"], required: true },
 
+  // Admin/vendor/company password-reset OTP (stored hashed, never in plain text)
+  resetOtpHash: { type: String, default: null },
+  resetOtpExpiresAt: { type: Date, default: null },
+  resetOtpAttempts: { type: Number, default: 0 },
+  resetOtpVerified: { type: Boolean, default: false },
+
   profile: {
     address: String,
     phone: String,

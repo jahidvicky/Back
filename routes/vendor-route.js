@@ -2,13 +2,13 @@ const express = require("express");
 const router = express.Router();
 const vendorController = require("../controller/vendor-controller");
 const upload = require("../middleware/multer");
-const { authMiddleware } = require("../middleware/auth-middleware");
+const { authMiddleware, requireAdmin, requireStaff } = require("../middleware/auth-middleware");
 
 // Get vendors
-router.get("/allvendor", vendorController.getVendors);
+router.get("/allvendor", requireStaff, vendorController.getVendors);
 
 // Get single vendor
-router.get("/getVendorById/:id", vendorController.getVendorById);
+router.get("/getVendorById/:id", requireStaff, vendorController.getVendorById);
 
 // Update vendor profile (authenticated user)
 router.put(
@@ -23,6 +23,6 @@ router.put(
 );
 
 //Delete vendor by ID
-router.delete("/deleteVendor/:id", vendorController.deleteVendor);
+router.delete("/deleteVendor/:id", requireAdmin, vendorController.deleteVendor);
 
 module.exports = router;

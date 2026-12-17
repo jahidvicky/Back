@@ -7,6 +7,12 @@ const nodemailer = require("nodemailer")
 exports.register = async (req, res) => {
     const { name, email, password, role } = req.body;
     try {
+        if (!["admin", "vendor", "company"].includes(role)) {
+            return res.status(400).json({ message: "Invalid role" });
+        }
+        if (!password || String(password).length < 8) {
+            return res.status(400).json({ message: "Password must be at least 8 characters" });
+        }
         const userExists = await User.findOne({ email });
         if (userExists) return res.status(400).json({ message: "Email already registered" });
 
@@ -91,62 +97,83 @@ exports.loginNew = async (req, res) => {
 
 
 //----------------------------------------------------------------------------------------
+// PASSWORD RESET FOR DASHBOARD USERS (admin / vendor / company)
+// The OTP is stored hashed on the user record, expires after 10 minutes,
+// allows at most 5 wrong guesses, and must be sent again with the new password.
 
+const crypto = require("crypto");
 
-// In-memory OTP store (for testing). For production, use DB or Redis.
-const otpStorage = {};
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const hashOtp = (otp) => crypto.createHash("sha256").update(String(otp)).digest("hex");
+const GENERIC_SENT = { message: "If this email is registered, an OTP has been sent." };
+
+// Checks the OTP against the stored hash. Returns an error message or null.
+const checkOtp = async (user, otp) => {
+    if (!user || !user.resetOtpHash || !user.resetOtpExpiresAt) {
+        return "OTP expired or not found";
+    }
+    if (user.resetOtpExpiresAt.getTime() < Date.now()) {
+        user.resetOtpHash = null;
+        user.resetOtpExpiresAt = null;
+        await user.save();
+        return "OTP expired or not found";
+    }
+    if (user.resetOtpAttempts >= OTP_MAX_ATTEMPTS) {
+        return "Too many wrong attempts. Please request a new OTP.";
+    }
+    const a = Buffer.from(hashOtp(otp));
+    const b = Buffer.from(user.resetOtpHash);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        user.resetOtpAttempts += 1;
+        await user.save();
+        return "Invalid OTP";
+    }
+    return null;
+};
 
 // SEND OTP
 exports.sendOtp = async (req, res) => {
     try {
-        const { email } = req.body;
+        const email = String(req.body.email || "").trim();
+        if (!email) return res.status(400).json({ message: "Email is required" });
 
         const user = await User.findOne({ email });
-        if (!user)
-            return res.status(404).json({ message: "No user found with this email" });
+        // Same answer whether or not the account exists, so emails can't be probed.
+        if (!user) return res.json(GENERIC_SENT);
 
-        // Generate 6-digit OTP
-        const otp = Math.floor(100000 + Math.random() * 900000).toString();
-        otpStorage[email] = otp;
+        const otp = crypto.randomInt(100000, 1000000).toString();
+        user.resetOtpHash = hashOtp(otp);
+        user.resetOtpExpiresAt = new Date(Date.now() + OTP_TTL_MS);
+        user.resetOtpAttempts = 0;
+        user.resetOtpVerified = false;
+        await user.save();
 
-        // Setup Nodemailer (Gmail example)
-        const transporter = nodemailer.createTransport({
-            service: "gmail",
-            auth: {
-                user: process.env.EMAIL_USER, // your Gmail
-                pass: process.env.EMAIL_PASS, // your App Password
-            },
+        const transporter = require("../utils/mailer");
+        await transporter.sendMail({
+            from: process.env.EMAIL_USER,
+            to: user.email,
+            subject: "Password Reset OTP",
+            text: `Your OTP for password reset is ${otp}. It will expire in 10 minutes. If you did not request this, please ignore this email.`,
         });
 
-        const mailOptions = {
-            from: process.env.EMAIL_USER,
-            to: email,
-            subject: "Password Reset OTP",
-            text: `Your OTP for password reset is ${otp}. It will expire in 5 minutes.`,
-        };
-
-        await transporter.sendMail(mailOptions);
-        res.json({ message: "OTP sent successfully" });
-
-        // Delete OTP after 5 minutes
-        setTimeout(() => delete otpStorage[email], 5 * 60 * 1000);
+        res.json(GENERIC_SENT);
     } catch (err) {
         console.error("Send OTP error:", err);
         res.status(500).json({ message: "Failed to send OTP" });
     }
 };
 
-// VERIFY OTP
+// VERIFY OTP (step 2 of the dashboard form; the OTP is checked again on reset)
 exports.verifyOtp = async (req, res) => {
     try {
         const { email, otp } = req.body;
+        const user = await User.findOne({ email: String(email || "").trim() });
+        const error = await checkOtp(user, otp);
+        if (error) return res.status(400).json({ message: error });
 
-        if (!otpStorage[email])
-            return res.status(400).json({ message: "OTP expired or not found" });
-
-        if (otpStorage[email] !== otp)
-            return res.status(400).json({ message: "Invalid OTP" });
-
+        user.resetOtpVerified = true;
+        await user.save();
         res.json({ message: "OTP verified successfully" });
     } catch (err) {
         console.error("Verify OTP error:", err);
@@ -154,21 +181,25 @@ exports.verifyOtp = async (req, res) => {
     }
 };
 
-// RESET PASSWORD
+// RESET PASSWORD (requires the same valid OTP)
 exports.resetPassword = async (req, res) => {
     try {
-        const { email, newPassword } = req.body;
-        const user = await User.findOne({ email });
+        const { email, otp, newPassword } = req.body;
 
-        if (!user)
-            return res.status(404).json({ message: "User not found" });
+        if (!newPassword || String(newPassword).length < 8) {
+            return res.status(400).json({ message: "Password must be at least 8 characters" });
+        }
 
-        const salt = await bcrypt.genSalt(10);
-        const hashed = await bcrypt.hash(newPassword, salt);
-        user.password = hashed;
+        const user = await User.findOne({ email: String(email || "").trim() });
+        const error = await checkOtp(user, otp);
+        if (error) return res.status(400).json({ message: error });
+
+        user.password = await bcrypt.hash(String(newPassword), 10);
+        user.resetOtpHash = null;
+        user.resetOtpExpiresAt = null;
+        user.resetOtpAttempts = 0;
+        user.resetOtpVerified = false;
         await user.save();
-
-        delete otpStorage[email]; // cleanup
 
         res.json({ message: "Password reset successfully" });
     } catch (err) {

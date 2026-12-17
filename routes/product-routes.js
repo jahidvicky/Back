@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 const productController = require("../controller/product-controller");
 const upload = require("../middleware/multer");
-const { protect, allowRoles, authMiddleware } = require("../middleware/auth-middleware");
+const { protect, allowRoles, authMiddleware, requireAdmin, requireStaff } = require("../middleware/auth-middleware");
 
 //  ADD PRODUCT (supports dynamic color uploads)
 router.post(
@@ -77,7 +77,7 @@ router.get(
 );
 
 //  PRODUCTS SENT FOR APPROVAL (Admin Dashboard)
-router.get("/getVendorApprovalProduct", productController.getVendorApprovalProducts);
+router.get("/getVendorApprovalProduct", requireAdmin, productController.getVendorApprovalProducts);
 router.get(
   "/admin/all-products",
   protect,
@@ -91,17 +91,17 @@ router.get("/brand/:brandId", productController.getProductsByBrandId);
 
 //  SEND PRODUCT FOR APPROVAL (Vendor → Admin)
 router.put(
-  "/products/send-for-approval/:productId",
+  "/products/send-for-approval/:productId", requireStaff,
   productController.sendProductForApproval
 );
 
 //  APPROVE PRODUCT (Admin)
 router.put(
-  "/products/send-approved-product/:productId",
+  "/products/send-approved-product/:productId", requireAdmin,
   productController.sendApprovedProduct
 );
 
 //  REJECT PRODUCT (Admin)
-router.put("/products/reject/:id", productController.rejectProduct);
+router.put("/products/reject/:id", requireAdmin, productController.rejectProduct);
 
 module.exports = router;
