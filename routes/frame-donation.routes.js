@@ -1,4 +1,5 @@
 const express = require("express");
+const { requireAdmin } = require("../middleware/auth-middleware");
 const router = express.Router();
 const upload = require("../middleware/multer");
 const controller = require("../controller/frame-donation.controller");
@@ -14,7 +15,7 @@ router.get("/community", controller.getAllDonations);
 // router.get("/community/:id", controller.getDonationById);
 
 router.post(
-    "/community/:id/arrange-pickup",
+    "/community/:id/arrange-pickup", requireAdmin,
     controller.arrangePickup
 );
 

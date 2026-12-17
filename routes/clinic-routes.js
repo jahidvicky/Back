@@ -1,11 +1,12 @@
 const express = require("express");
+const { requireAdmin } = require("../middleware/auth-middleware");
 const router = express.Router();
 const clinicController = require("../controller/clinic-controller");
 
-router.post("/createClinic", clinicController.createClinic);
+router.post("/createClinic", requireAdmin, clinicController.createClinic);
 router.get("/getClinics", clinicController.getClinics);
-router.put("/updateClinic/:id", clinicController.updateClinic);
-router.delete("/deleteClinic/:id", clinicController.deleteClinic);
-router.post("/assignDoctorToClinic", clinicController.assignDoctorToClinic);
+router.put("/updateClinic/:id", requireAdmin, clinicController.updateClinic);
+router.delete("/deleteClinic/:id", requireAdmin, clinicController.deleteClinic);
+router.post("/assignDoctorToClinic", requireAdmin, clinicController.assignDoctorToClinic);
 
 module.exports = router;

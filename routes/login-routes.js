@@ -16,12 +16,24 @@ const otpLimiter = rateLimit({
 });
 
 //  Customer login
-router.post("/customer-login", loginCustomer);
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { message: "Too many login attempts. Please try again in 15 minutes." },
+});
+
+const otpCheckLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: { message: "Too many attempts. Please wait 15 minutes." },
+});
+
+router.post("/customer-login", loginLimiter, loginCustomer);
 
 //  Send OTP to email for password reset
 router.post("/customer-forgot-password", otpLimiter, sendResetOTP);
 
 // Verify OTP and reset password
-router.post("/customer-verify-otp", verifyAndResetPassword);
+router.post("/customer-verify-otp", otpCheckLimiter, verifyAndResetPassword);
 
 module.exports = router;

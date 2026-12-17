@@ -1,4 +1,5 @@
 const express = require("express");
+const { requireSelfOrStaff } = require("../middleware/auth-middleware");
 const router = express.Router();
 
 const { registerCustomer, fetchCustomerById, updateCustomer } = require("../controller/Customer-Register-controller");
@@ -10,7 +11,7 @@ router.post(
     upload.single("prescriptionFile"),
     registerCustomer
 );
-router.get("/customer/:id", fetchCustomerById);
+router.get("/customer/:id", requireSelfOrStaff("id"), fetchCustomerById);
 router.put("/updateCustomer/:id", upload.fields([
     { name: "prescriptionFile", maxCount: 1 },
     { name: "profileImage", maxCount: 1 },

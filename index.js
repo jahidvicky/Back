@@ -60,6 +60,9 @@ const policyRoutes = require("./routes/policy-routes")
 require("./corn/PolicyExpiryJob");
 
 const app = express();
+
+// The API runs behind a reverse proxy; trust it so rate limits see the real client IP.
+app.set("trust proxy", Number(process.env.TRUST_PROXY ?? 1));
 const server = http.createServer(app);
 
 // Init Socket.IO
@@ -89,8 +92,29 @@ app.use(
   })
 );
 
+// -------------------- SECURITY HEADERS --------------------
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Strict-Transport-Security", "max-age=15552000; includeSubDomains");
+  next();
+});
+
 // -------------------- STATIC FILES --------------------
-app.use("/uploads", express.static(path.join(__dirname, "/uploads")));
+app.use(
+  "/uploads",
+  express.static(path.join(__dirname, "/uploads"), {
+    index: false,
+    dotfiles: "deny",
+    setHeaders: (res) => {
+      // Stop uploaded files (prescriptions, IDs) being indexed or sniffed as HTML
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    },
+  })
+);
 app.use(express.static("public"));
 
 // -------------------- STRIPE WEBHOOK (MUST BE FIRST) --------------------

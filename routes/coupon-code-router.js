@@ -1,4 +1,5 @@
 const express = require("express");
+const { requireAdmin } = require("../middleware/auth-middleware");
 const router = express.Router();
 const {
   createCouponCode,
@@ -8,10 +9,10 @@ const {
   validateCouponCode,
 } = require("../controller/coupon-code-controller");
 
-router.post("/addCouponCode", createCouponCode);
-router.get("/getCouponCode", getCouponCodes);
-router.put("/updateCouponCode/:id", updateCouponCode);
-router.delete("/deleteCouponCode/:id", deleteCouponCode);
+router.post("/addCouponCode", requireAdmin, createCouponCode);
+router.get("/getCouponCode", requireAdmin, getCouponCodes);
+router.put("/updateCouponCode/:id", requireAdmin, updateCouponCode);
+router.delete("/deleteCouponCode/:id", requireAdmin, deleteCouponCode);
 router.get("/validateCoupon/:code", validateCouponCode);
 
 module.exports = router;

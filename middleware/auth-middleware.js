@@ -95,3 +95,35 @@ module.exports = {
     requireRole,
     authMiddleware,
 };
+
+/* ------------------------------------------------------------------
+ * Shared guards used by the route files.
+ *  - requireAdmin  : dashboard admin only
+ *  - requireStaff  : any dashboard user (admin, vendor, insurance company)
+ *  - requireSelfOrStaff(param) : a logged-in customer acting on their own
+ *    record (token id === req.params[param]) or any dashboard user.
+ * ------------------------------------------------------------------ */
+const STAFF_ROLES = ["admin", "vendor", "company"];
+const requireAdmin = authMiddleware(["admin"]);
+const requireStaff = authMiddleware(STAFF_ROLES);
+
+const requireSelfOrStaff = (param = "id") => (req, res, next) => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ message: "Unauthorized: No token provided" });
+    }
+    try {
+        const decoded = jwt.verify(authHeader.split(" ")[1], process.env.JWT_SECRET);
+        req.user = decoded;
+        if (STAFF_ROLES.includes(decoded.role)) return next();
+        if (decoded.id && String(decoded.id) === String(req.params[param])) return next();
+        return res.status(403).json({ message: "Forbidden: Access denied" });
+    } catch (err) {
+        return res.status(401).json({ message: "Invalid or expired token" });
+    }
+};
+
+module.exports.requireAdmin = requireAdmin;
+module.exports.requireStaff = requireStaff;
+module.exports.requireSelfOrStaff = requireSelfOrStaff;
+module.exports.STAFF_ROLES = STAFF_ROLES;

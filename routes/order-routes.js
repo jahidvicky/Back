@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const orderController = require("../controller/order-controller");
-const { protect, allowRoles, authMiddleware } = require("../middleware/auth-middleware");
+const { protect, allowRoles, authMiddleware, requireAdmin, requireStaff, requireSelfOrStaff } = require("../middleware/auth-middleware");
 const uploadExchangeImages = require("../middleware/exchangeUpload")
 const multer = require("multer"); // assuming multer is already configured
 const upload = multer({ dest: "uploads/" });
@@ -10,9 +10,9 @@ router.post("/order", orderController.createOrder);
 
 
 router.post("/order/return/:orderId", upload.array("returnImages", 5), orderController.requestReturn);
-router.get("/order/return-requests", orderController.getReturnRequests);        // admin
-router.post("/order/return/approve/:orderId", orderController.approveReturn);   // admin
-router.post("/order/return/reject/:orderId", orderController.rejectReturn);     // admin
+router.get("/order/return-requests", requireAdmin, orderController.getReturnRequests);        // admin
+router.post("/order/return/approve/:orderId", requireAdmin, orderController.approveReturn);   // admin
+router.post("/order/return/reject/:orderId", requireAdmin, orderController.rejectReturn);     // admin
 
 router.get(
   "/vendor-orders/:id",
@@ -29,7 +29,7 @@ router.get(
 );
 
 router.put(
-  "/order/updateOrderStatus/:orderId/status",
+  "/order/updateOrderStatus/:orderId/status", requireAdmin,
   orderController.updateOrderStatus
 );
 
@@ -40,9 +40,9 @@ router.get(
   orderController.getOrderTracking
 );
 
-router.get("/allOrder", orderController.getAllOrders);
+router.get("/allOrder", requireStaff, orderController.getAllOrders);
 
-router.get("/all-orders-report", orderController.getAllOrdersForReport);
+router.get("/all-orders-report", requireAdmin, orderController.getAllOrdersForReport);
 
 router.get(
   "/vendor-orders",
@@ -51,7 +51,7 @@ router.get(
   orderController.getAllVendorOrders
 );
 
-router.get("/order/history/:userId", orderController.getOrderHistory);
+router.get("/order/history/:userId", requireSelfOrStaff("userId"), orderController.getOrderHistory);
 
 router.put("/renewPolicy/:orderId", orderController.renewPolicy);
 
@@ -64,7 +64,7 @@ router.put("/payPolicy/:orderId", orderController.payPolicy);
 // Customer requests exchange
 
 router.get(
-  "/admin/exchange-requests",
+  "/admin/exchange-requests", requireAdmin,
   orderController.getExchangeRequests
 );
 
@@ -76,19 +76,19 @@ router.post(
 
 // Admin approves exchange
 router.put(
-  "/order/exchange/approve/:orderId/:productId",
+  "/order/exchange/approve/:orderId/:productId", requireAdmin,
   orderController.approveExchange
 );
 
 // Admin rejects exchange
 router.put(
-  "/order/exchange/reject/:orderId/:productId",
+  "/order/exchange/reject/:orderId/:productId", requireAdmin,
   orderController.rejectExchange
 );
 
 // Admin marks exchange completed
 router.put(
-  "/order/exchange/complete/:orderId/:productId",
+  "/order/exchange/complete/:orderId/:productId", requireAdmin,
   orderController.completeExchange
 );
 
