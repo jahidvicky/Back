@@ -125,8 +125,9 @@ app.use(
 );
 
 // -------------------- BODY PARSERS --------------------
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+app.use(require("./middleware/sanitize"));
 
 // -------------------- BASIC ROUTE --------------------
 app.get("/", (req, res) => {

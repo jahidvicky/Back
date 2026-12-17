@@ -53,17 +53,35 @@ function newOrderAdminTemplate(order) {
     <p>Open the admin panel to process this order.</p>`;
 }
 
+const paymentError = (message) => Object.assign(new Error(message), { status: 400 });
+
+// A Stripe payment can pay for exactly one thing: an order or one policy payment.
+async function assertPaymentNotUsed(transactionId) {
+  const used = await Order.exists({
+    $or: [
+      { transactionId },
+      { "cartItems.policy.transactionId": transactionId },
+      { "cartItems.previousPolicies.transactionId": transactionId },
+    ],
+  });
+  if (used) throw paymentError("This payment has already been used");
+}
+
 async function verifyStripePayment(transactionId, expectedAmount) {
+  if (typeof transactionId !== "string" || !transactionId) {
+    throw paymentError("Payment reference is required");
+  }
+  await assertPaymentNotUsed(transactionId);
   const intent = await stripe.paymentIntents.retrieve(transactionId);
 
   if (intent.status !== "succeeded") {
-    throw new Error("Stripe payment not successful");
+    throw paymentError("Stripe payment not successful");
   }
 
   if (expectedAmount) {
     const paid = intent.amount_received / 100;
     if (Math.abs(paid - expectedAmount) > 0.05) {
-      throw new Error("Payment amount mismatch");
+      throw paymentError("Payment amount mismatch");
     }
   }
 
@@ -103,11 +121,21 @@ exports.createOrder = async (req, res) => {
     }
 
     // Only card payments through Stripe are accepted, and every one is checked.
-    if (paymentMethod !== "Stripe" || !transactionId) {
+    if (paymentMethod !== "Stripe" || typeof transactionId !== "string" || !transactionId) {
       return res.status(400).json({
         success: false,
         message: "A completed card payment is required to place an order.",
       });
+    }
+
+    const usedForPolicy = await Order.exists({
+      $or: [
+        { "cartItems.policy.transactionId": transactionId },
+        { "cartItems.previousPolicies.transactionId": transactionId },
+      ],
+    });
+    if (usedForPolicy) {
+      return res.status(400).json({ success: false, message: "This payment has already been used" });
     }
 
     const intent = await stripe.paymentIntents.retrieve(transactionId, {
@@ -790,7 +818,7 @@ exports.renewPolicy = async (req, res) => {
     res.json({ success: true, message: "Policy renewed successfully", order });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err.status || 500).json({ success: false, message: err.message });
   }
 };
 
@@ -837,7 +865,7 @@ exports.payPolicy = async (req, res) => {
     });
   } catch (err) {
     console.error("Pay Policy Error:", err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err.status || 500).json({ success: false, message: err.message });
   }
 };
 

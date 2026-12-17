@@ -4,10 +4,10 @@ const Customer = require("../model/customer-model");
 /* ─── Shared Validators ──────────────────────────────────────────────────── */
 
 const isValidEmail = (email) =>
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim());
 
 const isValidPhone = (phone) =>
-  /^\+?[1-9]\d{6,14}$/.test(phone.trim());          // E.164-style, 7–15 digits
+  /^\+?[1-9]\d{6,14}$/.test(String(phone).trim());          // E.164-style, 7–15 digits
 
 const isValidPostalCode = (code) =>
   /^[A-Za-z0-9\s\-]{3,10}$/.test(code.trim());

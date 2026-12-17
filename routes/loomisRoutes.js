@@ -10,7 +10,7 @@ router.get("/rates/:orderId", requireAdmin, loomisController.getRatesForOrder);
 
 router.post("/create/:orderId", requireAdmin, loomisController.createShipment);
 router.post("/void/:orderId", requireAdmin, loomisController.voidShipment);
-router.post("/return/:orderId", loomisController.createReturnShipment);
+router.post("/return/:orderId", requireAdmin, loomisController.createReturnShipment);
 
 router.get("/track/:tracking", loomisController.trackShipment);
 router.get("/track-by-reference/:reference", requireAdmin, loomisController.trackByReference);

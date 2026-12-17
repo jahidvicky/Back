@@ -22,7 +22,7 @@ exports.startSupportChat = async (req, res) => {
         // Notify admin that new chat started
         try {
             const { getIO } = require("../middleware/chatSocket");
-            getIO().emit("newChat", chat);
+            getIO().to("staff").emit("newChat", chat);
         } catch (e) {
             console.error("Socket emit newChat error:", e.message);
         }
@@ -74,7 +74,7 @@ exports.closeChat = async (req, res) => {
 
         try {
             const { getIO } = require("../middleware/chatSocket");
-            getIO().emit("chatClosed", chat);
+            getIO().to("staff").to(String(chat._id)).emit("chatClosed", chat);
         } catch (e) {
             console.error("Socket emit chatClosed error:", e.message);
         }
@@ -102,7 +102,7 @@ exports.submitRating = async (req, res) => {
 
         try {
             const { getIO } = require("../middleware/chatSocket");
-            getIO().emit("ratingSubmitted", chat);
+            getIO().to("staff").emit("ratingSubmitted", chat);
         } catch (e) {
             console.error("Socket emit ratingSubmitted error:", e.message);
         }
@@ -138,7 +138,7 @@ exports.assignChat = async (req, res) => {
 
         try {
             const { getIO } = require("../middleware/chatSocket");
-            getIO().emit("chatAssigned", updatedChat);
+            getIO().to("staff").emit("chatAssigned", updatedChat);
         } catch (e) {
             console.error("Socket emit chatAssigned error:", e.message);
         }

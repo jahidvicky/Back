@@ -127,3 +127,46 @@ module.exports.requireAdmin = requireAdmin;
 module.exports.requireStaff = requireStaff;
 module.exports.requireSelfOrStaff = requireSelfOrStaff;
 module.exports.STAFF_ROLES = STAFF_ROLES;
+
+/* ------------------------------------------------------------------
+ * requireOwnerOrStaff(getOwnerId)
+ * Any dashboard user passes. A customer passes only if getOwnerId(req)
+ * resolves to their own id (e.g. the userId on the order they act on).
+ * getOwnerId may be async and may return null when the record is missing.
+ * ------------------------------------------------------------------ */
+const requireOwnerOrStaff = (getOwnerId) => async (req, res, next) => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ message: "Please log in to continue" });
+    }
+    let decoded;
+    try {
+        decoded = jwt.verify(authHeader.split(" ")[1], process.env.JWT_SECRET);
+    } catch (err) {
+        return res.status(401).json({ message: "Invalid or expired token" });
+    }
+    req.user = decoded;
+    if (STAFF_ROLES.includes(decoded.role)) return next();
+    try {
+        const ownerId = await getOwnerId(req);
+        if (!ownerId) return res.status(404).json({ message: "Not found" });
+        if (String(ownerId) !== String(decoded.id)) {
+            return res.status(403).json({ message: "Forbidden: Access denied" });
+        }
+        return next();
+    } catch (err) {
+        return res.status(400).json({ message: "Invalid request" });
+    }
+};
+
+/* Owner lookups shared by several route files */
+const orderOwner = (field = "orderId", from = "params") => async (req) => {
+    const Order = require("../model/order-model");
+    const id = req[from]?.[field];
+    if (!id) return null;
+    const order = await Order.findById(id).select("userId").lean();
+    return order?.userId || null;
+};
+
+module.exports.requireOwnerOrStaff = requireOwnerOrStaff;
+module.exports.orderOwner = orderOwner;

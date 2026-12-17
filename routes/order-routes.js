@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const orderController = require("../controller/order-controller");
-const { protect, allowRoles, authMiddleware, requireAdmin, requireStaff, requireSelfOrStaff } = require("../middleware/auth-middleware");
+const { protect, allowRoles, authMiddleware, requireAdmin, requireStaff, requireSelfOrStaff, requireOwnerOrStaff, orderOwner } = require("../middleware/auth-middleware");
 const uploadExchangeImages = require("../middleware/exchangeUpload")
 const multer = require("multer"); // assuming multer is already configured
 const upload = multer({ dest: "uploads/" });
@@ -9,7 +9,7 @@ const upload = multer({ dest: "uploads/" });
 router.post("/order", orderController.createOrder);
 
 
-router.post("/order/return/:orderId", upload.array("returnImages", 5), orderController.requestReturn);
+router.post("/order/return/:orderId", requireOwnerOrStaff(orderOwner()), upload.array("returnImages", 5), orderController.requestReturn);
 router.get("/order/return-requests", requireAdmin, orderController.getReturnRequests);        // admin
 router.post("/order/return/approve/:orderId", requireAdmin, orderController.approveReturn);   // admin
 router.post("/order/return/reject/:orderId", requireAdmin, orderController.rejectReturn);     // admin
@@ -33,7 +33,7 @@ router.put(
   orderController.updateOrderStatus
 );
 
-router.put("/cancleOrder/:orderId", orderController.cancleOrder);
+router.put("/cancleOrder/:orderId", requireOwnerOrStaff(orderOwner()), orderController.cancleOrder);
 
 router.get(
   "/order/getOrderTracking/:orderId/tracking",
@@ -53,9 +53,9 @@ router.get(
 
 router.get("/order/history/:userId", requireSelfOrStaff("userId"), orderController.getOrderHistory);
 
-router.put("/renewPolicy/:orderId", orderController.renewPolicy);
+router.put("/renewPolicy/:orderId", requireOwnerOrStaff(orderOwner()), orderController.renewPolicy);
 
-router.put("/payPolicy/:orderId", orderController.payPolicy);
+router.put("/payPolicy/:orderId", requireOwnerOrStaff(orderOwner()), orderController.payPolicy);
 
 // ===============================
 //  EXCHANGE ROUTES (NO AUTH)
@@ -70,6 +70,7 @@ router.get(
 
 router.post(
   "/order/exchange/:orderId",
+  requireOwnerOrStaff(orderOwner()),
   uploadExchangeImages.array("exchangeImages", 5),
   orderController.requestExchange
 );
