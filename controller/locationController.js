@@ -31,7 +31,7 @@ exports.getLocationById = async (req, res) => {
 // POST /api/location
 exports.createLocation = async (req, res) => {
     try {
-        const { title, address, mapQuery } = req.body;
+        const { title, address, mapQuery, phone, hours } = req.body;
 
         if (!title || !address || !mapQuery) {
             return res.status(400).json({ success: false, message: "All fields are required" });
@@ -45,6 +45,8 @@ exports.createLocation = async (req, res) => {
             title,
             address,
             mapQuery,
+            phone: phone || "",
+            ...(hours ? { hours } : {}),
             image: buildImagePath(req.file.filename),
         });
 
@@ -57,7 +59,7 @@ exports.createLocation = async (req, res) => {
 // PUT /api/location/:id
 exports.updateLocation = async (req, res) => {
     try {
-        const { title, address, mapQuery } = req.body;
+        const { title, address, mapQuery, phone, hours } = req.body;
         const location = await Location.findById(req.params.id);
 
         if (!location) {
@@ -67,6 +69,8 @@ exports.updateLocation = async (req, res) => {
         location.title = title || location.title;
         location.address = address || location.address;
         location.mapQuery = mapQuery || location.mapQuery;
+        if (phone !== undefined) location.phone = phone;
+        if (hours !== undefined && hours !== "") location.hours = hours;
 
         if (req.file) {
             const oldImagePath = path.join(__dirname, "..", "uploads", location.image);

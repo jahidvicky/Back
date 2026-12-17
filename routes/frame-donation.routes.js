@@ -1,5 +1,5 @@
 const express = require("express");
-const { requireAdmin } = require("../middleware/auth-middleware");
+const { requireAdmin, requireSelfOrStaff } = require("../middleware/auth-middleware");
 const router = express.Router();
 const upload = require("../middleware/multer");
 const controller = require("../controller/frame-donation.controller");
@@ -10,7 +10,7 @@ router.post(
     controller.createDonation
 );
 
-router.get("/community", controller.getAllDonations);
+router.get("/community", requireAdmin, controller.getAllDonations);
 
 // router.get("/community/:id", controller.getDonationById);
 
@@ -20,7 +20,7 @@ router.post(
 );
 
 router.get(
-    "/community/:id/pickup-status",
+    "/community/:id/pickup-status", requireAdmin,
     controller.checkPickupStatus
 );
 
@@ -30,7 +30,7 @@ router.get(
 );
 
 router.get(
-    "/community/my-donations/:userId",
+    "/community/my-donations/:userId", requireSelfOrStaff("userId"),
     controller.getMyDonations
 );
 

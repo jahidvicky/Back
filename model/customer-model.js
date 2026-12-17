@@ -26,4 +26,18 @@ const CustomerSchema = new mongoose.Schema(
     { timestamps: true }
 );
 
+// Never send password hashes or reset codes back in API responses.
+CustomerSchema.set("toJSON", {
+  transform: (doc, ret) => {
+    delete ret.password;
+    delete ret.otpCode;
+    delete ret.otpExpiresAt;
+    delete ret.resetOtpHash;
+    delete ret.resetOtpExpiresAt;
+    delete ret.resetOtpAttempts;
+    delete ret.resetOtpVerified;
+    return ret;
+  },
+});
+
 module.exports = mongoose.model("Customer", CustomerSchema);

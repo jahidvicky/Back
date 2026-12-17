@@ -12,7 +12,7 @@ router.post(
     registerCustomer
 );
 router.get("/customer/:id", requireSelfOrStaff("id"), fetchCustomerById);
-router.put("/updateCustomer/:id", upload.fields([
+router.put("/updateCustomer/:id", requireSelfOrStaff("id"), upload.fields([
     { name: "prescriptionFile", maxCount: 1 },
     { name: "profileImage", maxCount: 1 },
 ]), updateCustomer)
