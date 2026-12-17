@@ -1,5 +1,7 @@
 const loomisService = require("../services/loomisService");
 const getProvinceFromPostalCode = require("../utils/getProvinceFromPostalCode");
+const deliveryEstimateService = require("../services/deliveryEstimateService");
+const { EstimateError } = deliveryEstimateService;
 const Order = require("../model/order-model");
 const Manifest = require("../model/manifest-model");
 const { runEndOfDay } = require("../corn/loomisendofdayjob");
@@ -1233,55 +1235,32 @@ exports.getRatesForOrder = async (req, res) => {
 
 // shippingController.js — new endpoint
 exports.getDeliveryEstimate = async (req, res) => {
+    const destination = req.body?.destination;
+    if (!destination || typeof destination !== "string") {
+        return res.status(400).json({ success: false, code: "DESTINATION_REQUIRED", message: "destination required" });
+    }
     try {
-        const { destination } = req.body;
-        if (!destination) {
-            return res.status(400).json({ success: false, message: "destination required" });
-        }
-
-        const cleanDestination = destination.replace(/\s/g, "");
-        const province = getProvinceFromPostalCode(cleanDestination);
-        if (!province) {
-            return res.status(400).json({ success: false, message: "Invalid postal code" });
-        }
-
-        // Use Standard (DD) as the base — it's the slowest, 
-        // so it gives a conservative estimate to the customer
-        const rateResult = await loomisService.getRates({
-            destination: cleanDestination,
-            serviceType: "DD",
-            receiverName: "CUSTOMER",
-            deliveryAddress: "1 Main St",
-            deliveryCity: "Toronto",
-            weight: 1, // default weight for estimate
-        });
-
-        // Return a date range: DD date to DD date + 1 day buffer
-        let minDate = null;
-        let maxDate = null;
-
-        if (rateResult.expectedDeliveryDate instanceof Date) {
-            const d = rateResult.expectedDeliveryDate;
-            minDate = d.toLocaleDateString("en-CA", {
-                month: "short", day: "numeric", year: "numeric"
-            });
-            // Add 1 day buffer for max
-            const maxD = new Date(d);
-            maxD.setDate(maxD.getDate() + 1);
-            maxDate = maxD.toLocaleDateString("en-CA", {
-                month: "short", day: "numeric", year: "numeric"
-            });
-        }
-
+        const result = await deliveryEstimateService.getDeliveryEstimate(destination);
         return res.status(200).json({
             success: true,
-            estimatedDelivery: minDate,
-            estimatedDeliveryMax: maxDate,
-            province,
+            estimatedDelivery: result.estimatedDelivery,
+            estimatedDeliveryMax: result.estimatedDeliveryMax,
+            province: result.province,
         });
-
     } catch (error) {
-        console.error("GET DELIVERY ESTIMATE ERROR:", error.message);
-        return res.status(500).json({ success: false, message: "Could not fetch delivery estimate" });
+        const status = error instanceof EstimateError ? error.status : 500;
+        const code = error instanceof EstimateError ? error.code : "INTERNAL_ERROR";
+        if (!(error instanceof EstimateError)) {
+            console.error("GET DELIVERY ESTIMATE ERROR:", error?.message);
+        }
+        if (res.headersSent) return;
+        return res.status(status).json({
+            success: false,
+            code,
+            message: status === 400 || status === 422
+                ? "Invalid postal code"
+                : "Estimated delivery is temporarily unavailable",
+        });
     }
 };
+

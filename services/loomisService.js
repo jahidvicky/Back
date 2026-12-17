@@ -1,5 +1,6 @@
 const createClient = require("../utils/soapClient");
 const dayjs = require("dayjs")
+const { withTimeout } = require("../utils/withTimeout");
 const getProvinceFromPostalCode = require("../utils/getProvinceFromPostalCode");
 
 const ratingURL = process.env.LOOMIS_RATING_WSDL;
@@ -16,10 +17,11 @@ const WAREHOUSE = {
     phone: "9056661212",
 };
 
-exports.getRates = async (data) => {
+exports.getRates = async (data, { timeoutMs } = {}) => {
     const client = await createClient(
         ratingURL,
-        process.env.LOOMIS_RATING_ENDPOINT
+        process.env.LOOMIS_RATING_ENDPOINT,
+        timeoutMs ? { timeoutMs } : undefined
     );
 
     const cleanDestination = (data.destination || "").replace(/\s/g, "");
@@ -427,7 +429,8 @@ exports.validateAddress = async (postalCode) => {
         return { valid: false, message: "Invalid Canadian postal code format. Expected: A1A1A1" };
     }
     try {
-        const client = await createClient(ratingURL);
+        // Customer-facing (checkout postal-code check): keep it short.
+        const client = await createClient(ratingURL, null, { timeoutMs: 6000 });
 
         const args = {
             request: {
@@ -440,7 +443,7 @@ exports.validateAddress = async (postalCode) => {
                 shipping_date: dayjs().format("YYYYMMDD"),
             },
         };
-        const [result] = await client.getAvailableServicesAsync(args);
+        const [result] = await withTimeout(client.getAvailableServicesAsync(args), 7000, "Loomis validateAddress");
         const services = result?.return?.getAvailableServicesResult;
         if (services && (Array.isArray(services) ? services.length > 0 : true)) {
             return { valid: true, postalCode: normalized, message: "Address is valid and serviceable" };
@@ -624,6 +627,11 @@ exports.endOfDay = async () => {
 
     const error = result?.return?.error;
     if (error && error !== null && String(error).toLowerCase() !== "null") {
+        // Loomis answers this when nothing was shipped today. That is a normal
+        // "nothing to close" day, not a failure.
+        if (/at least one shipment required/i.test(String(error))) {
+            return { success: true, manifestNum: null, message: "No shipments to manifest" };
+        }
         throw new Error(`Loomis endOfDay failed: ${JSON.stringify(error)}`);
     }
 
